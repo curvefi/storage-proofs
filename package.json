@@ -3,6 +3,6 @@
     "hardhat": "^0.0.7"
   },
   "dependencies": {
-    "solidity-rlp": "^2.0.7"
+    "solidity-rlp": "github:hamdiallam/Solidity-RLP#da526be21b744d427d796a1cba6cfbc94934eaf3"
   }
 }

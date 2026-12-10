@@ -74,7 +74,7 @@ Solidity dependencies:
 solc-select install 0.8.18
 solc-select use 0.8.18
 
-npm install solidity-rlp@2.0.7
+npm install  # solidity-rlp is pinned in package.json
 ```
 
 Completely sync submodules and remove all unnecessary files:
