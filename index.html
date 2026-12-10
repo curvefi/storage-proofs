@@ -121,6 +121,19 @@
         .main-info-left .address a:hover {
             text-decoration: underline;
         }
+        .xgov-addresses td {
+            padding: 2px 18px 2px 0;
+            font-size: 0.9rem;
+            color: #aaa;
+        }
+        .xgov-addresses td.address {
+            font-family: 'Courier New', monospace;
+            color: #4ea1ff;
+            cursor: pointer;
+        }
+        .xgov-addresses td.address:hover {
+            text-decoration: underline;
+        }
         .main-info-left .info-text {
             font-size: 0.9rem;
             color: #888;
@@ -883,11 +896,20 @@
                 <div class="main-info-left">
                     <h3>Broadcaster (Ethereum)</h3>
                     <div class="address">
-                        <a href="https://etherscan.io/address/0x7BA33456EC00812C6B6BB6C1C3dfF579c34CC2cc" target="_blank">
-                            0x7BA33456EC00812C6B6BB6C1C3dfF579c34CC2cc
+                        <a href="https://etherscan.io/address/0xDa00628311FD4f37bCA15b4fbc7F7cc1DDbfca57" target="_blank">
+                            0xDa00628311FD4f37bCA15b4fbc7F7cc1DDbfca57
                         </a>
                     </div>
                     <p class="info-text">Reference nonces are fetched from the broadcaster for each chain ID</p>
+                </div>
+            </div>
+
+            <!-- The set behind the verifier and the Emergency DAO multisig: same addresses on every chain -->
+            <div class="main-info">
+                <div class="main-info-left">
+                    <h3>Same address on every chain</h3>
+                    <table class="xgov-addresses"><tbody id="xgov-addresses"></tbody></table>
+                    <p class="info-text">Click an address to copy it</p>
                 </div>
             </div>
 
@@ -964,7 +986,9 @@
             "x layer": "https://rpc.xlayer.tech",
             "monad": "https://monad-mainnet.drpc.org",
             "stable": "https://rpc.stable.xyz",
-            "unichain": "https://mainnet.unichain.org"
+            "unichain": "https://mainnet.unichain.org",
+            "robinhood": "https://rpc.mainnet.chain.robinhood.com",
+            "arc": "https://rpc.mainnet.arc.io"
         };
         const RPC_ENDPOINTS = { ...DEFAULT_RPC_ENDPOINTS };
 
@@ -998,7 +1022,9 @@
             "x layer": "https://www.oklink.com/x-layer",
             "monad": "https://monadscan.com",
             "stable": "https://stablescan.xyz",
-            "unichain": "https://uniscan.xyz"
+            "unichain": "https://uniscan.xyz",
+            "robinhood": "https://robin.etherscan.io",
+            "arc": "https://explorer.arc.io"
         };
 
         const RPC_STORAGE_KEY = "storage-proofs.rpc.settings";
@@ -1214,85 +1240,76 @@
             }
         };
 
-        // xGov deployments
-        const xgovDeployments = {
-            "sonic": {
-                "verifier": "0xF3daD3Ca2eF135b248128Ab1Ed984FB6F2185CBf",
-                "chainId": 146
-            },
-            "celo": {
-                "verifier": "0x90903942Df18C0dF3c8BDD15e2cCdF73C0fcFE2F",
-                "chainId": 42220
-            },
-            "fantom": {
-                "verifier": "0x90be751c412970De0606bf0c60a6fb2AFC23fE2F",
-                "chainId": 250
-            },
-            "kava": {
-                "verifier": "0x9038eCaA4233d85d8820f58c073AAF4660c4FE2f",
-                "chainId": 2222
-            },
-            "bsc": {
-                "verifier": "0x9038eCaA4233d85d8820f58c073AAF4660c4FE2f",
-                "chainId": 56
-            },
-            "gnosis": {
-                "verifier": "0x9038eCaA4233d85d8820f58c073AAF4660c4FE2f",
-                "chainId": 100
-            },
-            "polygon": {
-                "verifier": "0x9038eCaA4233d85d8820f58c073AAF4660c4FE2f",
-                "chainId": 137
-            },
-            "avalanche": {
-                "verifier": "0x9038eCaA4233d85d8820f58c073AAF4660c4FE2f",
-                "chainId": 43114
-            },
-            "hyper": {
-                "verifier": "0x9038eCaA4233d85d8820f58c073AAF4660c4FE2f",
-                "chainId": 999
-            },
-            "plume": {
-                "verifier": "0x9038eCaA4233d85d8820f58c073AAF4660c4FE2f",
-                "chainId": 98866
-            },
-            "plasma": {
-                "verifier": "0x9038eCaA4233d85d8820f58c073AAF4660c4FE2f",
-                "chainId": 9745
-            },
-            "ink": {
-                "verifier": "0x90be751c412970De0606bf0c60a6fb2AFC23fE2F",
-                "chainId": 57073
-            },
-            "aurora": {
-                "verifier": "0x90be751c412970De0606bf0c60a6fb2AFC23fE2F",
-                "chainId": 1313161554
-            },
-            "xdc": {
-                "verifier": "0x9038eCaA4233d85d8820f58c073AAF4660c4FE2f",
-                "chainId": 50
-            },
-            "etherlink": {
-                "verifier": "0x9038eCaA4233d85d8820f58c073AAF4660c4FE2f",
-                "chainId": 42793
-            },
-            "tac": {
-                "verifier": "0x9038eCaA4233d85d8820f58c073AAF4660c4FE2f",
-                "chainId": 239
-            },
-            "monad": {
-                "verifier": "0x9038eCaA4233d85d8820f58c073AAF4660c4FE2f",
-                "chainId": 143
-            },
-            "stable": {
-                "verifier": "0x9038eCaA4233d85d8820f58c073AAF4660c4FE2f",
-                "chainId": 988
-            },
-            "unichain": {
-                "verifier": "0x90903942Df18C0dF3c8BDD15e2cCdF73C0fcFE2F",
-                "chainId": 130
-            }
+        // xGov deployments: one Broadcaster on Ethereum, the same verifier address on every chain
+        const XGOV_BROADCASTER = "0xDa00628311FD4f37bCA15b4fbc7F7cc1DDbfca57";
+        const XGOV_VERIFIER = "0xda0f31EA70C6AF7d767d9d6B8c0BDfc7288cfe2f";
+        const XGOV_CHAIN_IDS = {
+            "avalanche": 43114,
+            "bsc": 56,
+            "gnosis": 100,
+            "kava": 2222,
+            "polygon": 137,
+            "aurora": 1313161554,
+            "hyper": 999,
+            "etherlink": 42793,
+            "monad": 143,
+            "plasma": 9745,
+            "stable": 988,
+            "tac": 239,
+            "xdc": 50,
+            "plume": 98866,
+            "arc": 5042,
+            "optimism": 10,
+            "arbitrum": 42161,
+            "base": 8453,
+            "fraxtal": 252,
+            "mantle": 5000,
+            "x layer": 196,
+            "sonic": 146,
+            "celo": 42220,
+            "unichain": 130,
+            "ink": 57073,
+            "taiko": 167000,
+            "robinhood": 4663
         };
+        // Shown in the header of the xGov tab
+        const XGOV_ADDRESSES = [
+            ["Verifier", XGOV_VERIFIER],
+            ["Relayer", "0xda06238040D85319Fd21b43B3c2F8Ae315F12E1e"],
+            ["Ownership agent", "0xdB087A84eE5b1480857e0Fd29C4c6ECC3FE47238"],
+            ["Parameter agent", "0xd2eA49B09b3f6969e8f34FccF4237885a7F7D974"],
+            ["Emergency agent", "0x778230c68D8D914340e34acDc9318cD82f2B695c"],
+            ["Vault", "0xdA0885e1031d37926FB51267bFf823444D8FFa17"],
+            ["Emergency DAO multisig", "0x6d447e544D01a59cb0774763bf15526574CffFeD"]
+        ];
+        function renderXgovAddresses() {
+            const body = document.getElementById('xgov-addresses');
+            if (!body) return;
+            body.innerHTML = '';
+            for (const [name, address] of XGOV_ADDRESSES) {
+                const row = document.createElement('tr');
+                const label = document.createElement('td');
+                label.textContent = name;
+                const value = document.createElement('td');
+                value.className = 'address';
+                value.textContent = address;
+                value.title = 'Copy';
+                value.onclick = async () => {
+                    try {
+                        await navigator.clipboard.writeText(address);
+                        value.textContent = 'copied';
+                        setTimeout(() => { value.textContent = address; }, 800);
+                    } catch (_) {}
+                };
+                row.append(label, value);
+                body.appendChild(row);
+            }
+        }
+        renderXgovAddresses();
+
+        const xgovDeployments = Object.fromEntries(
+            Object.entries(XGOV_CHAIN_IDS).map(([chain, chainId]) => [chain, { verifier: XGOV_VERIFIER, chainId }])
+        );
 
         // veCRV deployments
         const vecrvDeployments = {
@@ -2065,7 +2082,7 @@
         async function fetchEthereumNoncesForChain(chainId) {
             try {
                 const mainProvider = new ethers.providers.JsonRpcProvider(RPC_ENDPOINTS.ethereum);
-                const broadcasterContract = new ethers.Contract('0x7BA33456EC00812C6B6BB6C1C3dfF579c34CC2cc', broadcasterABI, mainProvider);
+                const broadcasterContract = new ethers.Contract(XGOV_BROADCASTER, broadcasterABI, mainProvider);
                 
                 const [ownershipNonce, parameterNonce, emergencyNonce] = await Promise.all([
                     broadcasterContract.nonce(agents.ownership, chainId),
