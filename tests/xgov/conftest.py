@@ -22,7 +22,7 @@ def broadcaster(admin, admins):
         return boa.load(
             "tests/xgov/contracts/curve-xgov/contracts/xyz/XYZBroadcaster.vy",
             admins,
-            override_address="0x7BA33456EC00812C6B6BB6C1C3dfF579c34CC2cc",
+            override_address="0xDa00628311FD4f37bCA15b4fbc7F7cc1DDbfca57",
         )
 
 

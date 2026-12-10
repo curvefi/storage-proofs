@@ -24,11 +24,8 @@ contract MessageDigestVerifier {
     using RLPReader for bytes;
     using RLPReader for RLPReader.RLPItem;
 
-    event Verify(uint256 indexed agent, IRelayer.Message[] messages);
-
-    address constant BROADCASTER = 0x7BA33456EC00812C6B6BB6C1C3dfF579c34CC2cc;
-    bytes32 constant BROADCASTER_HASH =
-        keccak256(abi.encodePacked(BROADCASTER));
+    /// @param executed False if the deadline has passed: the message is skipped, the nonce still advances.
+    event Verify(uint256 indexed agent, uint256 indexed nonce, bool executed, IRelayer.Message[] messages);
 
     uint256 constant OWNERSHIP_AGENT = 1;
     uint256 constant PARAMETER_AGENT = 2;
@@ -36,14 +33,25 @@ contract MessageDigestVerifier {
 
     address public immutable BLOCK_HASH_ORACLE;
     address public immutable RELAYER;
+    address public constant BROADCASTER = 0xDa00628311FD4f37bCA15b4fbc7F7cc1DDbfca57;
+    bytes32 constant BROADCASTER_HASH =
+        keccak256(abi.encodePacked(BROADCASTER));
 
     mapping (uint256 => uint256) public nonce;
 
-    constructor(address _block_hash_oracle, address _relayer) {
+    /// @param _block_hash_oracle Oracle of Ethereum block hashes (state roots).
+    /// @param _relayer Relayer to pass verified messages to.
+    /// @param _nonces Nonces to start from: [ownership, parameter, emergency].
+    ///                Non-zero when replacing a verifier, earlier messages are then left out.
+    constructor(address _block_hash_oracle, address _relayer, uint256[3] memory _nonces) {
         require(_block_hash_oracle != address(0), "Bad Blockhash Oracle");
         require(_relayer != address(0), "Bad Relayer");
         BLOCK_HASH_ORACLE = _block_hash_oracle;
         RELAYER = _relayer;
+
+        nonce[OWNERSHIP_AGENT] = _nonces[0];
+        nonce[PARAMETER_AGENT] = _nonces[1];
+        nonce[EMERGENCY_AGENT] = _nonces[2];
     }
 
     /// Verify a message digest and optionally execute.
@@ -161,10 +169,11 @@ contract MessageDigestVerifier {
         );
         require(deadline.exists && deadline.value != 0, "Bad deadline slot value");
 
-        ++nonce[_agent];
-        if (block.timestamp <= deadline.value) {
+        nonce[_agent] = cur_nonce + 1;
+        bool executed = block.timestamp <= deadline.value;
+        if (executed) {
             IRelayer(RELAYER).relay(_agent, _messages);
         }
-        emit Verify(_agent, _messages);
+        emit Verify(_agent, cur_nonce, executed, _messages);
     }
 }

@@ -11,7 +11,7 @@ NONCE = 0  # ALTER
 
 BLOCK_NUMBER = None  # ALTER: last applied block number
 
-BROADCASTER = "0x7BA33456EC00812C6B6BB6C1C3dfF579c34CC2cc"
+BROADCASTER = "0xDa00628311FD4f37bCA15b4fbc7F7cc1DDbfca57"
 
 # https://github.com/ethereum/go-ethereum/blob/master/core/types/block.go#L69
 BLOCK_HEADER = (

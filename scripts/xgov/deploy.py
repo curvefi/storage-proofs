@@ -166,6 +166,7 @@ def deploy(boracle):
         CREATE3_LABELS["verifier"],
         boracle,
         relayer.address,
+        [0, 0, 0],  # nonces to start from, non-zero when replacing a verifier
     )
 
     relayer.relay(

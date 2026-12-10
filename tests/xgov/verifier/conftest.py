@@ -16,7 +16,7 @@ def verifier(admin, boracle, relayer):
                 "import_remappings": "hamdiallam/Solidity-RLP@2.0.7=./node_modules/solidity-rlp",
             },
         )
-        return deployer.deploy(boracle.address, relayer.address)
+        return deployer.deploy(boracle.address, relayer.address, [0, 0, 0])
 
 
 @pytest.fixture(scope="module", autouse=True)
