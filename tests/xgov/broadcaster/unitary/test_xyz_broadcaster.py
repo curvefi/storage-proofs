@@ -47,3 +47,17 @@ def test_ttl(broadcaster, admins, i):
     with boa.env.prank(admins[i]):
         broadcaster.broadcast(CHAIN_ID, [(EMPTY_ADDRESS, bytes.fromhex(""))], 3 * DAY)
     assert broadcaster.deadline(2**i, CHAIN_ID, 2) == boa.env.timestamp + 3 * DAY
+
+
+@pytest.mark.parametrize("i", [0, 1, 2])
+def test_broadcast_event(broadcaster, admins, i):
+    messages = [(admins[0], bytes.fromhex("1234")), (EMPTY_ADDRESS, bytes.fromhex(""))]
+    with boa.env.prank(admins[i]):
+        broadcaster.broadcast(CHAIN_ID, [(EMPTY_ADDRESS, bytes.fromhex(""))])
+        broadcaster.broadcast(CHAIN_ID, messages, 2 * DAY)
+
+    (event,) = broadcaster.get_logs()
+    assert (event.agent, event.chain_id, event.nonce) == (2**i, CHAIN_ID, 1)
+    assert event.digest == broadcaster.digest(2**i, CHAIN_ID, 1)
+    assert event.deadline == boa.env.timestamp + 2 * DAY
+    assert [(m.target, m.data) for m in event.messages] == messages
