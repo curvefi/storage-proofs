@@ -45,9 +45,9 @@ def test_address():
     VecrvDelegate is deployed through CreateX `deployCreate2` with a mined salt,
     DelegationVerifier proves storage of that address
     """
-    # Same as DEPLOYER and VECRV_DELEGATE_SALT in scripts/vecrv/deploy.py
-    deployer = "0x71F718D3e4d1449D1502A6A7595eb84eBcCB1683"
-    salt = bytes.fromhex("71f718d3e4d1449d1502a6a7595eb84ebccb16830008000200000000042aecc6")
+    # Same as DEPLOYER and SALTS[VECRV_DELEGATE] in scripts/vecrv/deploy.py
+    deployer = "0x24101eB532e8D37388a444d0C7B528E735FD3D6E"
+    salt = bytes.fromhex("24101eb532e8d37388a444d0c7b528e735fd3d6e000000000000020005873057")
     createx = bytes.fromhex("ba5Ed099633D3B313e4D5F7bdc1305d3c28ba5Ed")
 
     contract = boa.load_partial("contracts/vecrv/VecrvDelegate.vy")

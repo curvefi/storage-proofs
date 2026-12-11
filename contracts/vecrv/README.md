@@ -69,15 +69,22 @@ Here are a few technical details to consider:
 - `get_last_user_slope` returns the last slope even if the lock has expired, as on Ethereum.
 
 ## Deployment
-All contracts are deployed through [CreateX](https://github.com/pcaversaccio/createx) (`scripts/vecrv/deploy.py`),
+All contracts are deployed through [CreateX](https://github.com/pcaversaccio/createx) with mined salts (`scripts/vecrv/deploy.py`),
 so the addresses are the same on every network:
-- `VecrvDelegate` (Ethereum only, `0xDE1e6a7e20470801cDc0C76e8E9217C311aD3836`): `CREATE2` with a mined salt
-  (`VECRV_DELEGATE_SALT`), so any change of its bytecode needs a new salt and address. It is owned by the deployer until current delegations
-  are copied from the previous version, then handed over to the DAO.
-- `VecrvOracle`, `VecrvVerifier`, `DelegationVerifier`: `CREATE3` with salts bound to the deployer and derived from labels.
+
+| Contract | Address |
+|---|---|
+| `VecrvDelegate` v0.1.0 (Ethereum only) | `0xDe1e6a7E82F04eaB7Cd8b77739dde98f558b6Eac` |
+| `VecrvOracle` v1.1.0 | `0xB0057b00e0151010AB6a45fEbF2a664198A7baFb` |
+| `VecrvVerifier` | `0x5eA1B005c25A4E83F273EF60D231177c5807f910` |
+| `DelegationVerifier` | `0x5eA1DE1e350607391E08b445CC1298583A321c2d` |
+
+- `VecrvDelegate`: `CREATE2`, so any change of its bytecode needs a new salt and address. It is owned by the deployer
+  until current delegations are copied from the previous version, then handed over to the DAO.
+- `VecrvOracle`, `VecrvVerifier`, `DelegationVerifier`: `CREATE3` with salts bound to the deployer.
   Constructor arguments do not depend on the network: the oracle is administered by the deployer,
   who grants verifier roles and hands the admin role over to the ownership agent of the network.
   Verifiers read block hashes from `BlockOracle` (`0x92C093c93D77d02A232228A3Cd0c734D8EaFCE01`, see `deployment_state.json` of blockhash-oracle),
   which has the same address everywhere.
-  `CHILD_GAUGE_FACTORIES` of the deploy script lists gauge factories to switch to the new oracle by DAO votes.
+  Child gauge factories switch to the new oracle with `set_voting_escrow` by DAO votes.
   The oracle is compiled for `paris`, so the same bytecode (and CREATE3 address) runs on networks without `PUSH0`/`MCOPY`.

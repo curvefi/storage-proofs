@@ -22,7 +22,7 @@ contract DelegationVerifier {
     using RLPReader for RLPReader.RLPItem;
 
     // VecrvDelegate v0.1.0 on Ethereum
-    address private constant VE_DELEGATE = 0xDE1e6a7e20470801cDc0C76e8E9217C311aD3836;
+    address private constant VE_DELEGATE = 0xDe1e6a7E82F04eaB7Cd8b77739dde98f558b6Eac;
     bytes32 private constant VE_DELEGATE_HASH = keccak256(abi.encodePacked(VE_DELEGATE));
 
     address public immutable VE_ORACLE;
