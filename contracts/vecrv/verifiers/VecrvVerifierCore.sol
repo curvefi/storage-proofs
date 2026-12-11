@@ -34,15 +34,19 @@ interface IVecrvOracle {
     ) external;
 }
 
-// @dev Base here refers to the fact that this is a base
-// contract that is inherited by other contracts and not
-// a contract related to the Base L2.
+/// @title veCRV verifier core
+/// @notice Decodes VotingEscrow values from storage proofs and pushes them to the veCRV oracle
+/// @dev Inherited by verifiers that know how to obtain a trusted storage root
 abstract contract VecrvVerifierCore {
     using RLPReader for bytes;
     using RLPReader for RLPReader.RLPItem;
 
     uint256 private constant WEEK = 7 * 86400;
     uint256 public constant MIN_SLOPE_CHANGES_CNT = 4; // 1 month
+    uint256 public constant MAX_SLOPE_CHANGES_CNT = 24; // SLOPE_CHANGES_CNT in VecrvOracle
+
+    uint256 private constant POINT_SIZE = 4; // storage slots taken by Point
+    uint256 private constant LOCKED_BALANCE_SIZE = 2; // storage slots taken by LockedBalance
 
     address private constant VOTING_ESCROW = 0x5f3b5DfEb7B28CDbD7FAba78963EE202a494e2A2;
     bytes32 private constant VOTING_ESCROW_HASH = keccak256(abi.encodePacked(VOTING_ESCROW));
@@ -57,16 +61,18 @@ abstract contract VecrvVerifierCore {
     // update balance
     uint256 private constant USER_POINT_EPOCH_PROOF_I = 0;
     uint256 private constant USER_POINT_HISTORY_PROOF_I = USER_POINT_EPOCH_PROOF_I + 1;
-    uint256 private constant LOCKED_BALANCE_PROOF_I = USER_POINT_HISTORY_PROOF_I + 4;
+    uint256 private constant LOCKED_BALANCE_PROOF_I = USER_POINT_HISTORY_PROOF_I + POINT_SIZE;
 
     // update total
     uint256 private constant EPOCH_PROOF_I = 0;
     uint256 private constant POINT_HISTORY_PROOF_I = EPOCH_PROOF_I + 1;
-    uint256 private constant SLOPE_CHANGES_PROOF_I = POINT_HISTORY_PROOF_I + 4;
+    uint256 private constant SLOPE_CHANGES_PROOF_I = POINT_HISTORY_PROOF_I + POINT_SIZE;
 
     address public immutable VE_ORACLE;
 
+    /// @param _ve_oracle veCRV oracle to push verified values to
     constructor(address _ve_oracle) {
+        require(_ve_oracle != address(0), "Zero veCRV oracle");
         VE_ORACLE = _ve_oracle;
     }
 
@@ -76,7 +82,11 @@ abstract contract VecrvVerifierCore {
         uint256 block_number,
         RLPReader.RLPItem[] memory proofs
     ) internal {
-        require(proofs.length >= SLOPE_CHANGES_PROOF_I + MIN_SLOPE_CHANGES_CNT, "Invalid number of total proofs");
+        require(
+            proofs.length >= SLOPE_CHANGES_PROOF_I + MIN_SLOPE_CHANGES_CNT &&
+            proofs.length <= SLOPE_CHANGES_PROOF_I + MAX_SLOPE_CHANGES_CNT,
+            "Invalid number of total proofs"
+        );
 
         // Extract slot values
         uint256 epoch = Verifier.extractSlotValueFromProof(
@@ -100,7 +110,7 @@ abstract contract VecrvVerifierCore {
             ).value));
         }
 
-        return IVecrvOracle(VE_ORACLE).update_total(
+        IVecrvOracle(VE_ORACLE).update_total(
             epoch,
             point_history,
             slope_changes,
@@ -115,7 +125,7 @@ abstract contract VecrvVerifierCore {
         uint256 block_number,
         RLPReader.RLPItem[] memory proofs
     ) internal {
-        require(proofs.length == LOCKED_BALANCE_PROOF_I + 2, "Invalid number of balance proofs");
+        require(proofs.length == LOCKED_BALANCE_PROOF_I + LOCKED_BALANCE_SIZE, "Invalid number of balance proofs");
 
         // Extract slot values
         uint256 user_point_epoch = Verifier.extractSlotValueFromProof(
@@ -138,7 +148,7 @@ abstract contract VecrvVerifierCore {
             proofs
         );
 
-        return IVecrvOracle(VE_ORACLE).update_balance(
+        IVecrvOracle(VE_ORACLE).update_balance(
             user,
             user_point_epoch,
             user_point_history,
@@ -147,22 +157,25 @@ abstract contract VecrvVerifierCore {
         );
     }
 
-    function _extract_point(uint256 proof_i, bytes32 slot, bytes32 storageRoot, RLPReader.RLPItem[] memory proofs) internal returns (IVecrvOracle.Point memory p) {
+    /// @dev Extract `Point` struct stored at `slot`, using POINT_SIZE proofs starting from `proof_i`
+    function _extract_point(uint256 proof_i, bytes32 slot, bytes32 storageRoot, RLPReader.RLPItem[] memory proofs) internal pure returns (IVecrvOracle.Point memory p) {
         p.bias = int128(int256(Verifier.extractSlotValueFromProof(keccak256(abi.encode(slot)), storageRoot, proofs[proof_i].toList()).value));
         p.slope = int128(int256(Verifier.extractSlotValueFromProof(keccak256(abi.encode(uint256(slot) + 1)), storageRoot, proofs[proof_i + 1].toList()).value));
         p.ts = Verifier.extractSlotValueFromProof(keccak256(abi.encode(uint256(slot) + 2)), storageRoot, proofs[proof_i + 2].toList()).value;
         p.blk = Verifier.extractSlotValueFromProof(keccak256(abi.encode(uint256(slot) + 3)), storageRoot, proofs[proof_i + 3].toList()).value;
     }
 
-    function _extract_locked_balance(uint256 proof_i, bytes32 slot, bytes32 storageRoot, RLPReader.RLPItem[] memory proofs) internal returns (IVecrvOracle.LockedBalance memory lb) {
+    /// @dev Extract `LockedBalance` struct stored at `slot`, using LOCKED_BALANCE_SIZE proofs starting from `proof_i`
+    function _extract_locked_balance(uint256 proof_i, bytes32 slot, bytes32 storageRoot, RLPReader.RLPItem[] memory proofs) internal pure returns (IVecrvOracle.LockedBalance memory lb) {
         lb.amount = int128(int256(Verifier.extractSlotValueFromProof(keccak256(abi.encode(slot)), storageRoot, proofs[proof_i].toList()).value));
         lb.end = Verifier.extractSlotValueFromProof(keccak256(abi.encode(uint256(slot) + 1)), storageRoot, proofs[proof_i + 1].toList()).value;
     }
 
+    /// @dev Extract storage root of VotingEscrow from account proof against state root
     function _extractAccountStorageRoot(
         bytes32 state_root_hash,
         RLPReader.RLPItem memory account_proof
-    ) internal returns (bytes32) {
+    ) internal pure returns (bytes32) {
         Verifier.Account memory account = Verifier.extractAccountFromProof(
             VOTING_ESCROW_HASH,
             state_root_hash,

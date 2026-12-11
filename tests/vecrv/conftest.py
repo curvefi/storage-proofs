@@ -3,7 +3,7 @@ import functools
 import boa
 import pytest
 
-from scripts.vecrv.proof import get_delegation_slots
+from scripts.vecrv.proof import VECRV_DELEGATE, get_delegation_slots
 
 
 @pytest.fixture(scope="module")
@@ -30,7 +30,7 @@ def delegate(admin):
         return boa.load(
             "contracts/vecrv/VecrvDelegate.vy",
             admin,
-            override_address="0xde1e6A7E8297076f070E857130E593107A0E0cF5",
+            override_address=VECRV_DELEGATE,
         )
 
 

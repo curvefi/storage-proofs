@@ -3,7 +3,10 @@ import random
 import boa
 import pytest
 
-from scripts.vecrv.proof import get_delegation_slots
+from eth_abi import abi
+from vyper.utils import keccak256
+
+from scripts.vecrv.proof import VECRV_DELEGATE, get_delegation_slots
 from tests.conftest import EMPTY_ADDRESS
 
 CHAIN_ID = 12
@@ -35,6 +38,25 @@ def _assert_no_link(delegate, chain_id, *addrs):
 def test_zero_owner():
     with boa.reverts("Zero owner"):
         boa.load("contracts/vecrv/VecrvDelegate.vy", EMPTY_ADDRESS)
+
+
+def test_address():
+    """
+    VecrvDelegate is deployed through CreateX `deployCreate2` with a mined salt,
+    DelegationVerifier proves storage of that address
+    """
+    # Same as DEPLOYER and VECRV_DELEGATE_SALT in scripts/vecrv/deploy.py
+    deployer = "0x71F718D3e4d1449D1502A6A7595eb84eBcCB1683"
+    salt = bytes.fromhex("71f718d3e4d1449d1502a6a7595eb84ebccb16830008000200000000042aecc6")
+    createx = bytes.fromhex("ba5Ed099633D3B313e4D5F7bdc1305d3c28ba5Ed")
+
+    contract = boa.load_partial("contracts/vecrv/VecrvDelegate.vy")
+    initcode = contract.compiler_data.bytecode + abi.encode(["address"], [deployer])
+    guarded_salt = keccak256(abi.encode(["address", "bytes32"], [deployer, salt]))
+    address = keccak256(b"\xff" + createx + guarded_salt + keccak256(initcode))[12:]
+    assert address.hex() == VECRV_DELEGATE[2:].lower(), "Bytecode changed, mine a new salt"
+    with open("contracts/vecrv/verifiers/DelegationVerifier.sol") as f:
+        assert f"VE_DELEGATE = {VECRV_DELEGATE};" in f.read()
 
 
 def test_storage_slot(delegate, anne, leo):

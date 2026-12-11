@@ -21,21 +21,27 @@ contract DelegationVerifier {
     using RLPReader for bytes;
     using RLPReader for RLPReader.RLPItem;
 
-    address private constant VE_DELEGATE = 0xde1e6A7E8297076f070E857130E593107A0E0cF5;
+    // VecrvDelegate v0.1.0 on Ethereum
+    address private constant VE_DELEGATE = 0xDE1e6a7e20470801cDc0C76e8E9217C311aD3836;
     bytes32 private constant VE_DELEGATE_HASH = keccak256(abi.encodePacked(VE_DELEGATE));
 
     address public immutable VE_ORACLE;
     address public immutable BLOCK_HASH_ORACLE;
 
+    /// @param _block_hash_oracle Oracle of Ethereum block hashes and state roots
+    /// @param _vecrv_oracle veCRV oracle to push verified delegations to
     constructor(address _block_hash_oracle, address _vecrv_oracle)
     {
+        require(_block_hash_oracle != address(0), "Zero block hash oracle");
+        require(_vecrv_oracle != address(0), "Zero veCRV oracle");
         BLOCK_HASH_ORACLE = _block_hash_oracle;
         VE_ORACLE = _vecrv_oracle;
     }
 
+    /// @notice Update delegation of `_from` for this chain using block hash from the oracle
     /// @param _from Address from which balance is delegated
     /// @param _block_header_rlp The RLP-encoded block header
-    /// @param _proof_rlp The state proof of the parameters
+    /// @param _proof_rlp RLP list of [account proof, delegation slot proof]
     function verifyDelegationByBlockHash(
         address _from,
         bytes memory _block_header_rlp,
@@ -48,20 +54,22 @@ contract DelegationVerifier {
             "Blockhash mismatch"
         );
 
-        return _updateDelegation(_from, block_header.number, block_header.stateRootHash, _proof_rlp);
+        _updateDelegation(_from, block_header.number, block_header.stateRootHash, _proof_rlp);
     }
 
+    /// @notice Update delegation of `_from` for this chain using state root from the oracle
     /// @param _from Address from which balance is delegated
     /// @param _block_number Number of the block to use state root hash
-    /// @param _proof_rlp The state proof of the parameters
+    /// @param _proof_rlp RLP list of [account proof, delegation slot proof]
     function verifyDelegationByStateRoot(
         address _from,
         uint256 _block_number,
         bytes memory _proof_rlp
     ) external {
         bytes32 state_root = IBlockHashOracle(BLOCK_HASH_ORACLE).get_state_root(_block_number);
+        require(state_root != bytes32(0), "State root not set");
 
-        return _updateDelegation(_from, _block_number, state_root, _proof_rlp);
+        _updateDelegation(_from, _block_number, state_root, _proof_rlp);
     }
 
     /// @dev Update delegation using proof. `blockNumber` is used for updates linearization
@@ -93,8 +101,8 @@ contract DelegationVerifier {
             account.storageRoot,
             proofs[1].toList()
         ).value));
-        require(to != VE_DELEGATE, "Delegate not set");
 
-        return IVecrvOracle(VE_ORACLE).update_delegation(from, to, blockNumber);
+        // Zero value means no delegation, the oracle treats it as revoke
+        IVecrvOracle(VE_ORACLE).update_delegation(from, to, blockNumber);
     }
 }
