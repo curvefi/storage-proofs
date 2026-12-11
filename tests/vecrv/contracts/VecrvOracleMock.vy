@@ -32,7 +32,6 @@ slope_changes: public(HashMap[uint256, int128])
 # [address from][address to]
 delegation_from: HashMap[address, address]
 delegation_to: HashMap[address, address]
-last_delegation: HashMap[address, uint256]
 
 last_block_number: public(uint256)
 

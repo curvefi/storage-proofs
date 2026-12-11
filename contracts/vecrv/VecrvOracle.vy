@@ -1,10 +1,16 @@
 # pragma version 0.4.0
+# pragma evm-version paris
 """
 @title L2 Voting Escrow Oracle
 @notice Handles veCRV balance (mainly for boosting)
+@dev Values are mirrored from Ethereum through storage proofs and are only as fresh as the last
+    update. Total supply is extrapolated only up to `supply_horizon` and stays frozen afterwards,
+    so every share of veCRV is understated until new values are proven.
+    EVM version is pinned to `paris`, so the same bytecode (and CREATE3 address) runs on networks
+    without `PUSH0`/`MCOPY`.
 @license MIT
 @author curve.fi
-@custom:version 1.0.0
+@custom:version 1.1.0
 @custom:security security@curve.fi
 """
 
@@ -17,21 +23,26 @@ exports: (
     access_control.DEFAULT_ADMIN_ROLE,
     access_control.grantRole,
     access_control.revokeRole,
+    access_control.renounceRole,
+    access_control.getRoleAdmin,
 )
 
 
 event UpdateTotal:
     _epoch: uint256
+    _block_number: uint256
 
 
 event UpdateBalance:
-    _user: address
+    _user: indexed(address)
     _user_point_epoch: uint256
+    _block_number: uint256
 
 
 event Delegate:
-    _from: address
-    _to: address
+    _from: indexed(address)
+    _to: indexed(address)
+    _block_number: uint256
 
 
 struct LockedBalance:
@@ -61,11 +72,17 @@ user_point_history: public(HashMap[address, HashMap[uint256, Point]])
 
 locked: public(HashMap[address, LockedBalance])
 slope_changes: public(HashMap[uint256, int128])
+# Timestamp up to which slope changes are proven, total supply is frozen afterwards
+supply_horizon: public(uint256)
+total_block_number: public(uint256)  # Ethereum block of the last total supply update
 
-# [address from][address to]
-delegation_from: HashMap[address, address]
-delegation_to: HashMap[address, address]
-last_delegation: HashMap[address, uint256]
+# Delegation is one-to-one:
+#     delegation_from[A] == B != 0  <=>  delegation_to[B] == A != 0
+delegation_from: HashMap[address, address]  # [address from] -> address to
+delegation_to: HashMap[address, address]  # [address to] -> address from
+# First timestamp of this chain after the last proof that moved `balanceOf()` of the address
+# in a step: new point of the address it reads from or change of that address by delegation
+balance_ts: public(HashMap[address, uint256])
 
 last_block_number: public(uint256)
 
@@ -73,15 +90,21 @@ name: public(constant(String[64])) = "Vote-escrowed CRV"
 symbol: public(constant(String[32])) = "veCRV"
 decimals: public(constant(uint256)) = 18
 
-version: public(constant(String[8])) = "1.0.0"
+version: public(constant(String[8])) = "1.1.0"
 
 
 @deploy
-def __init__():
+def __init__(_admin: address):
+    """
+    @param _admin Address that grants verifier roles, expected to hand the role over to the DAO
+    """
+    assert _admin != empty(address), "Zero admin"
+
+    # All roles are administered by `DEFAULT_ADMIN_ROLE` by default
     access_control.__init__()
-    access_control._set_role_admin(BALANCE_VERIFIER, access_control.DEFAULT_ADMIN_ROLE)
-    access_control._set_role_admin(TOTAL_VERIFIER, access_control.DEFAULT_ADMIN_ROLE)
-    access_control._set_role_admin(DELEGATION_VERIFIER, access_control.DEFAULT_ADMIN_ROLE)
+    if _admin != msg.sender:  # e.g. deployed through a factory
+        access_control._grant_role(access_control.DEFAULT_ADMIN_ROLE, _admin)
+        access_control._revoke_role(access_control.DEFAULT_ADMIN_ROLE, msg.sender)
 
 
 ### Getter methods
@@ -94,7 +117,9 @@ def _balanceOf(user: address, timestamp: uint256) -> uint256:
         return 0
 
     last_point: Point = self.user_point_history[user][epoch]
-    last_point.bias -= last_point.slope * convert(timestamp - last_point.ts, int128)
+    last_point.bias -= last_point.slope * convert(
+        timestamp - last_point.ts, int128
+    )  # dev: timestamp before the last proven point
     if last_point.bias < 0:
         return 0
 
@@ -105,9 +130,9 @@ def _balanceOf(user: address, timestamp: uint256) -> uint256:
 @view
 def delegated(_from: address) -> address:
     """
-    @notice Get contract balance being delegated to
+    @notice Get address the balance of `_from` is delegated to
     @param _from Address of delegator
-    @return Destination address of delegation
+    @return Destination address of delegation, `_from` itself if there is none
     """
     addr: address = self.delegation_from[_from]
     if addr == empty(address):
@@ -119,9 +144,9 @@ def delegated(_from: address) -> address:
 @view
 def delegator(_to: address) -> address:
     """
-    @notice Get contract delegating balance to `_to`
+    @notice Get address delegating balance to `_to`
     @param _to Address of delegated to
-    @return Address of delegator
+    @return Address of delegator, `_to` itself if there is none
     """
     addr: address = self.delegation_to[_to]
     if addr == empty(address):
@@ -144,6 +169,7 @@ def _get_user_after_delegation(_user: address) -> address:
 def balanceOf(_user: address, _timestamp: uint256 = block.timestamp) -> uint256:
     """
     @notice Get veCRV balance of user
+    @dev Reverts for timestamps before the last proven point of the user
     @param _user Address of the user
     @param _timestamp Timestamp for the balance check
     @return Balance of user
@@ -159,21 +185,28 @@ def balanceOf(_user: address, _timestamp: uint256 = block.timestamp) -> uint256:
 def totalSupply(_timestamp: uint256 = block.timestamp) -> uint256:
     """
     @notice Calculate total voting power
+    @dev Reverts for timestamps before the last proven point.
+        Slope changes are known only up to `supply_horizon`, the value stays frozen afterwards.
+        This overstates total supply compared to decaying balances until a new update is proven.
     @param _timestamp Timestamp at which to check totalSupply
     @return Total supply
     """
     last_point: Point = self.point_history[self.epoch]
+    timestamp: uint256 = min(_timestamp, self.supply_horizon)
     t_i: uint256 = (last_point.ts // WEEK) * WEEK
-    for i: uint256 in range(256):
+    # `supply_horizon` is at most SLOPE_CHANGES_CNT + 1 weeks away from `t_i`
+    for i: uint256 in range(SLOPE_CHANGES_CNT + 1):
         t_i += WEEK
 
         d_slope: int128 = 0
-        if t_i > _timestamp:
-            t_i = _timestamp
+        if t_i > timestamp:
+            t_i = timestamp
         else:
             d_slope = self.slope_changes[t_i]
-        last_point.bias -= last_point.slope * convert(t_i - last_point.ts, int128)
-        if t_i == _timestamp or d_slope == 0:
+        last_point.bias -= last_point.slope * convert(
+            t_i - last_point.ts, int128
+        )  # dev: timestamp before the last proven point
+        if t_i == timestamp:
             break
 
         last_point.slope += d_slope
@@ -198,6 +231,26 @@ def get_last_user_slope(_addr: address) -> int128:
         return 0
     uepoch: uint256 = self.user_point_epoch[user]
     return self.user_point_history[user][uepoch].slope
+
+
+@external
+@view
+def user_point_history__ts(_addr: address, _epoch: uint256) -> uint256:
+    """
+    @notice Get timestamp of `_addr`'s checkpoint, same method as in VotingEscrow
+    @dev For the last epoch of `_addr` the value is not earlier than `balance_ts`,
+        so a gauge can re-checkpoint (`kick`) an address after a proof moved its balance:
+        new point of the address or of its delegator, or a change of delegation.
+        `balance_ts` is the time of this chain and is later than any checkpoint
+        made before the proof, including the ones in the same block.
+    @param _addr User wallet
+    @param _epoch User epoch number
+    @return Timestamp of the checkpoint
+    """
+    ts: uint256 = self.user_point_history[_addr][_epoch].ts
+    if _epoch == self.user_point_epoch[_addr]:
+        ts = max(ts, self.balance_ts[_addr])
+    return ts
 
 
 @external
@@ -231,20 +284,24 @@ def update_balance(
     @param _user_point_epoch Last `_user`s checkpointed epoch
     @param _user_point_history Last `_user`s point history
     @param _locked `_user`s locked balance
+    @param _block_number Block number at which values hold true, used to linearize updates
     """
     access_control._check_role(BALANCE_VERIFIER, msg.sender)
     assert self.last_block_number <= _block_number, "Outdated update"
-    #    assert (
-    #        self.user_point_epoch[_user] <= _user_point_epoch
-    #        and self.user_point_history[_user][_user_point_epoch].ts <= _user_point_history.ts
-    #    ), "Outdated update"
+    assert _user_point_history.ts <= block.timestamp, "Future point"  # keeps `balanceOf()` callable
+
+    if _user_point_epoch != self.user_point_epoch[_user]:  # new point, not a repeated proof
+        reader: address = self.delegation_from[_user]  # address that shows balance of `_user`
+        if reader == empty(address):
+            reader = _user
+        self.balance_ts[reader] = block.timestamp + 1
 
     self.user_point_epoch[_user] = _user_point_epoch
     self.user_point_history[_user][_user_point_epoch] = _user_point_history
     self.locked[_user] = _locked
-    log UpdateBalance(_user, _user_point_epoch)
-
     self.last_block_number = _block_number
+
+    log UpdateBalance(_user, _user_point_epoch, _block_number)
 
 
 @external
@@ -258,13 +315,13 @@ def update_total(
     @notice Update VotingEscrow global values
     @param _epoch Current epoch in VotingEscrow contract
     @param _point_history Last epoch point history
-    @param _slope_changes Slope changes for upcoming epochs
+    @param _slope_changes Slope changes for upcoming weeks, starting from the first week
+        after `_point_history.ts`
+    @param _block_number Block number at which values hold true, used to linearize updates
     """
     access_control._check_role(TOTAL_VERIFIER, msg.sender)
     assert self.last_block_number <= _block_number, "Outdated update"
-    #    assert (
-    #        self.epoch <= _epoch and self.point_history[_epoch].ts <= _point_history.ts
-    #    ), "Outdated update"
+    assert _point_history.ts <= block.timestamp, "Future point"  # keeps `totalSupply()` callable
 
     self.epoch = _epoch
     self.point_history[_epoch] = _point_history
@@ -272,30 +329,53 @@ def update_total(
     start_time: uint256 = WEEK + (_point_history.ts // WEEK) * WEEK
     for i: uint256 in range(len(_slope_changes), bound=SLOPE_CHANGES_CNT):
         self.slope_changes[start_time + WEEK * i] = _slope_changes[i]
-
-    log UpdateTotal(_epoch)
-
+    # Slope is known until the first week without proven change.
+    # Entries left behind it by updates for previous blocks are never read.
+    horizon: uint256 = start_time + WEEK * len(_slope_changes)
+    if _block_number == self.total_block_number:
+        # Same Ethereum state: number of slope changes is chosen by the prover,
+        # a shorter proof must not discard changes already proven for this block
+        horizon = max(horizon, self.supply_horizon)
+    self.supply_horizon = horizon
+    self.total_block_number = _block_number
     self.last_block_number = _block_number
+
+    log UpdateTotal(_epoch, _block_number)
 
 
 @external
 def update_delegation(_from: address, _to: address, _block_number: uint256):
     """
     @notice Update veCRV balance delegation
-    @dev Block number is used to linearize updates
+    @dev Block number is used to linearize updates.
+        Delegation on Ethereum is one-to-one, so a link to `_to` proves that its previous
+        delegator does not delegate to it anymore. This keeps the mapping consistent
+        for any order of proofs.
     @param _from Address being delegated
-    @param _to Address delegated to
+    @param _to Address delegated to, zero address if delegation is revoked
     @param _block_number Block number at which delegation holds true
     """
     access_control._check_role(DELEGATION_VERIFIER, msg.sender)
     assert self.last_block_number <= _block_number, "Outdated update"
+    assert _from != empty(address), "Zero from"
+    assert _to != _from, "Self delegation"
 
-    delegated: address = self.delegation_from[_from]
-    if delegated != empty(address):  # revoke delegation
-        self.delegation_to[delegated] = empty(address)
-    self.delegation_from[_from] = _to
-    if _to != empty(address):
-        self.delegation_to[_to] = _from
-    log Delegate(_from, _to)
+    prev_to: address = self.delegation_from[_from]
+    if prev_to != _to:  # proof of the link already known changes nothing
+        if prev_to != empty(address):  # revoke previous delegation
+            self.delegation_to[prev_to] = empty(address)
+            self.balance_ts[prev_to] = block.timestamp + 1
 
+        if _to != empty(address):
+            prev_from: address = self.delegation_to[_to]
+            if prev_from != empty(address):  # outdated delegation to `_to`
+                self.delegation_from[prev_from] = empty(address)
+                self.balance_ts[prev_from] = block.timestamp + 1
+                log Delegate(prev_from, empty(address), _block_number)
+            self.delegation_to[_to] = _from
+            self.balance_ts[_to] = block.timestamp + 1
+        self.delegation_from[_from] = _to
+        self.balance_ts[_from] = block.timestamp + 1
     self.last_block_number = _block_number
+
+    log Delegate(_from, _to, _block_number)

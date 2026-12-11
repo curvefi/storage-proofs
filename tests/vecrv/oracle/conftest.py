@@ -5,7 +5,7 @@ import pytest
 @pytest.fixture(scope="module")
 def voracle(admin):
     with boa.env.prank(admin):
-        return boa.load("contracts/vecrv/VecrvOracle.vy")
+        return boa.load("contracts/vecrv/VecrvOracle.vy", admin)
 
 
 @pytest.fixture(scope="module", autouse=True)
